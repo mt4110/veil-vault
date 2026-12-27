@@ -53,3 +53,29 @@ test("placeholder and malformed database IDs are rejected", () => {
     assert.ok(validate(cfg).length > 0);
   }
 });
+
+test("quoted, escaped, dotted, and inline-table PUBLISH_TOKEN keys cannot bypass guard", () => {
+  const baseToml = readFileSync(resolve(ROOT, "wrangler.production.toml"), "utf8");
+  const bypasses = [
+    `${baseToml}\n[vars]\n"PUBLISH_TOKEN" = "public-token"\n`,
+    `${baseToml}\n[vars]\n'PUBLISH_TOKEN' = 'public-token'\n`,
+    `${baseToml}\n[vars]\n"\\u0050UBLISH_TOKEN" = "public-token"\n`,
+    `${baseToml}\n["vars"]\n"PUBLISH_TOKEN" = "public-token"\n`,
+    `vars."PUBLISH_TOKEN" = "public-token"\n${baseToml}`,
+    `vars = { SERVICE_ENABLED = "true", "PUBLISH_TOKEN" = "public-token" }\n` +
+      baseToml.replace(/\[vars\][\s\S]*?SERVICE_ENABLED = "true"/, ""),
+  ];
+  for (const text of bypasses) {
+    const cfg = parseWranglerToml(text);
+    const errs = validate(cfg);
+    assert.ok(
+      errs.some((e) => e.includes("PUBLISH_TOKEN")),
+      `expected PUBLISH_TOKEN rejection for:\n${text}`
+    );
+  }
+});
+
+test("unsupported TOML syntax fails closed", () => {
+  assert.throws(() => parseWranglerToml('name = """multi\nline"""\n'));
+  assert.throws(() => parseWranglerToml("invalid line without equals\n"));
+});

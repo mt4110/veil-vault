@@ -8,6 +8,64 @@ import { fileURLToPath } from "node:url";
 import { httpRequest, runLocalApiChecks, TEST_PUBLISH_TOKEN } from "./local-api.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const WRANGLER_BIN = join(
+  ROOT,
+  "node_modules",
+  ".bin",
+  process.platform === "win32" ? "wrangler.cmd" : "wrangler"
+);
+
+function wranglerCommand(subArgs) {
+  if (existsSync(WRANGLER_BIN)) {
+    return [WRANGLER_BIN, subArgs];
+  }
+  return ["npx", ["--no-install", "wrangler", ...subArgs]];
+}
+
+function signalProcessGroup(pid, signal) {
+  if (!pid) return false;
+  if (process.platform !== "win32") {
+    try {
+      process.kill(-pid, signal);
+      return true;
+    } catch (err) {
+      if (err && err.code === "ESRCH") return false;
+      throw err;
+    }
+  }
+  try {
+    process.kill(pid, signal);
+    return true;
+  } catch (err) {
+    if (err && err.code === "ESRCH") return false;
+    throw err;
+  }
+}
+
+async function terminateProcessTree(child) {
+  const pid = child.pid;
+  const exited = new Promise((r) => {
+    if (child.exitCode !== null || child.signalCode !== null) return r();
+    child.once("exit", () => r());
+  });
+  signalProcessGroup(pid, "SIGTERM");
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    const stillAlive = signalProcessGroup(pid, 0);
+    if (!stillAlive && (child.exitCode !== null || child.signalCode !== null)) break;
+    await sleep(50);
+  }
+  if (signalProcessGroup(pid, 0)) {
+    signalProcessGroup(pid, "SIGKILL");
+    const killDeadline = Date.now() + 3000;
+    while (Date.now() < killDeadline && signalProcessGroup(pid, 0)) {
+      await sleep(50);
+    }
+  }
+  await Promise.race([exited, sleep(1000)]);
+  child.stdout?.destroy();
+  child.stderr?.destroy();
+}
 
 function freePort() {
   return new Promise((res, rej) => {
@@ -24,16 +82,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function withServer(configPath, stateDir, env, enabled, token, fn) {
   const port = await freePort();
-  const args = [
-    "--no-install", "wrangler", "dev", "--config", configPath, "--local", "--test-scheduled",
+  const subArgs = [
+    "dev", "--config", configPath, "--local", "--test-scheduled",
     "--persist-to", stateDir, "--ip", "127.0.0.1", "--port", String(port),
     "--inspector-port", "0", "--log-level", "error",
   ];
-  if (enabled !== null) args.push("--var", `SERVICE_ENABLED:${enabled}`);
-  if (token !== null) args.push("--var", `PUBLISH_TOKEN:${token}`);
+  if (enabled !== null) subArgs.push("--var", `SERVICE_ENABLED:${enabled}`);
+  if (token !== null) subArgs.push("--var", `PUBLISH_TOKEN:${token}`);
 
+  const [cmd, args] = wranglerCommand(subArgs);
   const logStream = createWriteStream(join(stateDir, `worker-${port}.log`));
-  const child = spawn("npx", args, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(cmd, args, {
+    cwd: ROOT,
+    env,
+    detached: process.platform !== "win32",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   child.stdout.pipe(logStream);
   child.stderr.pipe(logStream);
 
@@ -53,12 +117,8 @@ async function withServer(configPath, stateDir, env, enabled, token, fn) {
     if (!ready) throw new Error(`Worker startup timed out; see ${stateDir}`);
     return await fn(port);
   } finally {
-    child.kill("SIGTERM");
-    await new Promise((r) => {
-      const timer = setTimeout(() => { child.kill("SIGKILL"); r(); }, 10000);
-      child.once("exit", () => { clearTimeout(timer); r(); });
-    });
-    logStream.end();
+    await terminateProcessTree(child);
+    await new Promise((r) => logStream.end(r));
   }
 }
 
@@ -98,11 +158,11 @@ async function main() {
   env.WRANGLER_SEND_METRICS = "false";
   env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV = "false";
 
-  execFileSync(
-    "npx",
-    ["--no-install", "wrangler", "d1", "execute", "veil-vault", "--config", configPath, "--local", "--persist-to", state, "--file", join(ROOT, "schema.sql")],
-    { cwd: ROOT, env, stdio: "ignore", timeout: 60000 }
-  );
+  const [d1Cmd, d1Args] = wranglerCommand([
+    "d1", "execute", "veil-vault", "--config", configPath, "--local",
+    "--persist-to", state, "--file", join(ROOT, "schema.sql"),
+  ]);
+  execFileSync(d1Cmd, d1Args, { cwd: ROOT, env, stdio: "ignore", timeout: 60000 });
 
   for (const [enabled, token] of [[null, null], ["false", TEST_PUBLISH_TOKEN], ["TRUE", TEST_PUBLISH_TOKEN], ["true", null], ["true", "invalid-token"]]) {
     await withServer(configPath, state, env, enabled, token, async (port) => {
