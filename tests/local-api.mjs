@@ -78,7 +78,14 @@ export async function runLocalApiChecks(stateDir, port) {
 
   assert.equal(sql("SELECT count(*) AS n FROM secrets")[0].n, 0, "Use a fresh test DB");
 
-  for (const auth of [null, `Basic ${TEST_PUBLISH_TOKEN}`, `Bearer ${"b".repeat(64)}`, `Bearer ${"a".repeat(63)}`, `Bearer ${TEST_PUBLISH_TOKEN} `]) {
+  for (const auth of [
+    null,
+    `Basic ${TEST_PUBLISH_TOKEN}`,
+    `Bearer ${"b".repeat(64)}`,
+    `Bearer ${"a".repeat(63)}`,
+    `Bearer  ${TEST_PUBLISH_TOKEN}`,
+    `Bearer ${TEST_PUBLISH_TOKEN} extra`,
+  ]) {
     const res = await httpRequest(port, "POST", "/api/secrets", { body: Buffer.from("must-not-be-stored"), authorization: auth });
     assert.deepEqual(JSON.parse(expect(res, 401).toString("utf8")), { error: "unauthorized" });
     assert.equal(res.headers["www-authenticate"], "Bearer");
