@@ -2,10 +2,12 @@
   "name": "veil-vault-tooling",
   "private": true,
   "scripts": {
-    "test:local": "python3 tests/run_local.py",
-    "check:deploy": "python3 scripts/check_deploy.py"
+    "test:local": "node tests/run-local.mjs",
+    "test:deploy-config": "node --test tests/deploy-config.test.mjs",
+    "test:production": "node tests/production-api.mjs",
+    "check:deploy": "node scripts/check-deploy.mjs"
   },
   "devDependencies": {
-    "wrangler": "4.147.0"
+    "wrangler": "4.177.0"
   }
 }
