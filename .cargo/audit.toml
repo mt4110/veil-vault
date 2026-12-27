@@ -1,0 +1,8 @@
+# Scoped temporary exception for upstream Cloudflare `worker` SDK transitive
+# dependency `chrono` (RUSTSEC-2026-0543: unmaintained notice only, no CVE).
+# Review/remove once `cloudflare/workers-rs` drops its `chrono` dependency
+# (review deadline: 2027-06-30).
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0543",
+]
