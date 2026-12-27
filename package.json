@@ -4,6 +4,7 @@
   "scripts": {
     "test:local": "node tests/run-local.mjs",
     "test:deploy-config": "node --test tests/deploy-config.test.mjs",
+    "test:production": "node tests/production-api.mjs",
     "check:deploy": "node scripts/check-deploy.mjs"
   },
   "devDependencies": {
