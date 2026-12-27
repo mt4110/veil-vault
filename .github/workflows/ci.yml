@@ -39,5 +39,5 @@ jobs:
       - name: Build Wasm and test local D1
         run: |
           worker-build --release
-          python3 -m unittest discover -s tests -p 'test_*.py'
+          npm run test:deploy-config
           npm run test:local

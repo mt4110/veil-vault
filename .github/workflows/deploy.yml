@@ -45,10 +45,10 @@ jobs:
         with:
           node-version: "24"
       - name: Production config preflight
-        run: python3 scripts/check_deploy.py
+        run: node scripts/check-deploy.mjs
       - name: Enforce closed service for one-time deployment
         if: github.event_name == 'workflow_dispatch' && inputs.deploy_closed
-        run: python3 scripts/check_deploy.py --require-closed
+        run: node scripts/check-deploy.mjs --require-closed
       - name: Install pinned build tool
         run: |
           rustup show
